@@ -154,3 +154,7 @@ program save at the same moment, the last save wins.
 Run `dev/test.sh` to test `todo.lua` on a throwaway Rex server with a
 temporary todo.txt. [`AGENTS.md`](AGENTS.md) covers the undocumented Rex block
 API, where to look things up, and the problems already solved.
+
+## License
+
+[MIT](LICENSE)

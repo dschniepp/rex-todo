@@ -15,12 +15,7 @@ terminal, written as a Lua block plugin. The list lives in a plain
 [todo.txt](https://github.com/todotxt/todo.txt) file, so any editor or todo.txt
 app can work on it too.
 
-```
- todo.txt  /travel                              2 of 11 shown · 9 open · 2 done
- [ ]  (A) Renew passport before the trip +Travel @errands due:2027-01-15
- [ ]  (B) Book train tickets to Hamburg +Travel @computer
-a add · space done · e edit · d del · J/K move · ? help · / filter · q close
-```
+<img src="docs/screenshot.png" width="600" alt="The todo block in Rex, showing examples/todo.txt: priorities in colour, +projects and @contexts highlighted, a link, and two checked-off items">
 
 ## Install
 

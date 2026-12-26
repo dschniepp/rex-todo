@@ -96,6 +96,14 @@ check "untouched line kept as is" "$(tail -1 "$TODO")" "x  odd   spacing kept"
 
 call add '{"text":"see https://example.com."}' >/dev/null
 check "link drawn as OSC 8" "$(rex capture -b "$B" --format vt | LC_ALL=C grep -o '8;id=[^;]*;https://example.com' | head -1 | sed 's/id=[^;]*;//')" "8;https://example.com"
+keys g e; typ " edited"; keys enter
+check "edit saves" "$(sed -n 1p "$TODO")" "x $D $D one edited"
+keys e; typ " nope"; keys escape
+check "esc cancels the edit" "$(sed -n 1p "$TODO")" "x $D $D one edited"
+# Another program adds a line above while the Edit prompt is open.
+keys g e; { echo "inserted elsewhere"; cat "$TODO"; } > "$TODO.new" && mv "$TODO.new" "$TODO"
+typ " again"; keys enter
+check "edit finds its item after outside change" "$(sed -n 2p "$TODO")" "x $D $D one edited again"
 keys a; typ "quiet q"; keys enter
 check "q types in the field" "$(screen | grep -c 'quiet q')" "1"
 keys escape g cmd+c

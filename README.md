@@ -3,6 +3,7 @@
 > [!IMPORTANT]
 > This is an experiment to explore what Rex's block API makes possible. It was
 > created by AI against the Rex snapshot channel (Rex 1.0.3-snapshot.2524).
+> Lua blocks officially arrive in Rex Server 1.1.
 > Everything in it is based only on publicly available information: the Rex
 > documentation, the CLI's own help, and what the server reports. There was no
 > access to Superlogical's MCP server or Discord. The repository may therefore
@@ -27,12 +28,8 @@ app can work on it too.
    rex.plugin({ name = "todo", module = "todo" })
    ```
 
-3. Run `rex config reload`, which starts the declared plugins. After updating
-   `todo.lua`, restart just this plugin:
-
-   ```sh
-   rex api call server.plugin_restart '{"name":"todo"}'
-   ```
+3. Run `rex config reload`, which starts the declared plugins. Run it again
+   after updating `todo.lua`: open blocks pick up the new code.
 
 To keep plugins in a subfolder instead, such as `~/.config/rex/blocks/`, add
 it to Lua's module path before the `rex.plugin` line:
@@ -78,7 +75,8 @@ rex block new com.dschniepp.todo '{"file":"~/todo-sample.txt"}'
 | <kbd>q</kbd> | Close the block (the list stays in the file) |
 | <kbd>?</kbd> | Show all keys (<kbd>Esc</kbd>, <kbd>?</kbd> or <kbd>q</kbd> closes) |
 
-While adding or editing, <kbd>Enter</kbd> saves and <kbd>Esc</kbd> cancels.
+Adding and editing use Rex's prompt at the bottom of the block:
+<kbd>Enter</kbd> saves and <kbd>Esc</kbd> cancels.
 
 ## Mouse
 

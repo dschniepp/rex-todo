@@ -216,7 +216,7 @@ local function set_done(it, done)
   end
 end
 
--- What the edit field shows: the priority and the description.
+-- What the Edit prompt starts with: the priority and the description.
 local function editable(it)
   return (it.priority and (priority_label(it.priority) .. " ") or "") .. it.text
 end
@@ -318,10 +318,16 @@ end
 
 -- Filtering --------------------------------------------------------------
 
+-- The filter: what is being typed in the filter field, else the kept filter.
+local function filter_text(b)
+  local field = b.cache.filter_field
+  return (field and field.text) or b.cache.filter or ""
+end
+
 -- The words of the filter in lower case, or nil when nothing filters.
 local function filter_words(b)
   local words = {}
-  for w in (b.cache.filter or ""):lower():gmatch("%S+") do words[#words + 1] = w end
+  for w in filter_text(b):lower():gmatch("%S+") do words[#words + 1] = w end
   return #words > 0 and words or nil
 end
 
@@ -389,33 +395,44 @@ local function insert_item(b, text, at)
   return it, at
 end
 
-local function begin_input(b, mode, text)
-  b.cache.mode = mode
-  b.cache.field = ui.field({ text = text or "" })
+-- Asks for a line in Rex's own prompt at the bottom of the block, and waits
+-- for enter (the text) or esc (nil). It is the one place a handler waits, so
+-- it keeps with_file's promise around the wait: changes so far are saved
+-- first, and the file is read again afterwards.
+local function prompt(b, title, text)
+  save(b)
+  local answer = trim(b:input({ title = title, text = text }) or "")
+  sync(b)
+  if answer ~= "" then return answer end
 end
 
-local function end_input(b)
-  b.cache.mode = nil
-  b.cache.field = nil
-end
-
-local function commit_input(b)
-  local text = trim(b.cache.field.text or "")
-  local mode = b.cache.mode
-  end_input(b)
-  if text == "" then return end
-  local list = items(b)
-  if mode == "add" then
-    -- Insert below the selection so new items land where you're looking.
-    local it, at = insert_item(b, text, (#list == 0) and 1 or (clamp_sel(b) + 1))
-    b.state.sel = at
-    if not matches(it.text, filter_words(b)) then
-      flash(b, "Added, but the filter hides it. Press esc to clear the filter.")
-    end
-  elseif mode == "edit" then
-    local it = list[clamp_sel(b)]
-    if it then apply_edit(it, text) end
+local function add_item(b)
+  local text = prompt(b, "Add")
+  if not text then return end
+  -- Insert below the selection so new items land where you're looking.
+  local at = (#items(b) == 0) and 1 or (clamp_sel(b) + 1)
+  local it = insert_item(b, text, at)
+  b.state.sel = at
+  if not matches(it.text, filter_words(b)) then
+    flash(b, "Added, but the filter hides it. Press esc to clear the filter.")
   end
+end
+
+local function edit_item(b)
+  local it, before = items(b)[clamp_sel(b)], b.cache.items
+  if not it then return end
+  local text = prompt(b, "Edit", editable(it))
+  if not text then return end
+  if b.cache.items ~= before then
+    -- The file changed while the prompt was open: find the item by its line.
+    local line = format_todo(it)
+    it = nil
+    for _, x in ipairs(items(b)) do
+      if format_todo(x) == line then it = x; break end
+    end
+    if not it then flash(b, "The item changed in the file; the edit wasn't saved."); return end
+  end
+  apply_edit(it, text)
 end
 
 local function swap(b, delta)
@@ -489,21 +506,13 @@ local function added_msg(n, from)
   return "Added " .. n .. (n == 1 and " item" or " items") .. suffix
 end
 
--- After the field changed: while filtering, the list follows what is typed.
-local function field_changed(b)
-  if b.cache.mode == "filter" then
-    b.cache.filter = b.cache.field.text
-    clamp_sel(b)
-  end
-end
-
 local function on_paste(b, ev)
   local text = ev.text or ""
-  if b.cache.mode then
-    -- Typing in the field: paste the first line into it.
-    local first = text:match("^[^\r\n]*") or ""
-    b.cache.field = ui.field({ text = (b.cache.field.text or "") .. first })
-    field_changed(b)
+  local field = b.cache.filter_field
+  if field then
+    -- Typing the filter: paste the first line into it.
+    b.cache.filter_field = ui.field({ text = field.text .. text:match("^[^\r\n]*") })
+    clamp_sel(b)
     return true
   end
   flash(b, added_msg(add_lines(b, text), "the paste"))
@@ -605,29 +614,6 @@ local function move(b, n)
   b.state.sel = vis[math.max(1, math.min(#vis, p + n))]
 end
 
-local function begin_filter(b)
-  begin_input(b, "filter", b.cache.filter)
-end
-
-local function clear_filter(b)
-  b.cache.filter = nil
-end
-
--- enter and esc in the field at the bottom.
-local function input_enter(b)
-  if b.cache.mode == "filter" then
-    end_input(b)
-    if not filter_words(b) then clear_filter(b) end
-  else
-    commit_input(b)
-  end
-end
-
-local function input_escape(b)
-  if b.cache.mode == "filter" then clear_filter(b) end
-  end_input(b)
-end
-
 local normal = {
   j = function(b) move(b, 1) end,
   k = function(b) move(b, -1) end,
@@ -635,11 +621,8 @@ local normal = {
   G = function(b) local vis = visible(b); b.state.sel = vis[#vis] or 1 end,
   J = function(b) swap(b, 1) end,
   K = function(b) swap(b, -1) end,
-  a = function(b) begin_input(b, "add") end,
-  e = function(b)
-    local it = items(b)[clamp_sel(b)]
-    if it then begin_input(b, "edit", editable(it)) end
-  end,
+  a = add_item,
+  e = edit_item,
   space = function(b)
     local it = items(b)[clamp_sel(b)]
     if it then set_done(it, not it.done) end
@@ -648,8 +631,8 @@ local normal = {
   u = undo,
   ["?"] = open_help,
   q = function(b) b:close() end,
-  ["/"] = begin_filter,
-  escape = clear_filter,
+  ["/"] = function(b) b.cache.filter_field = ui.field({ text = b.cache.filter or "" }) end,
+  escape = function(b) b.cache.filter = nil end,
   c = function(b)
     local n = clear_done(b)
     flash(b, n == 0 and "Nothing done to clear." or ("Cleared " .. n .. " done."))
@@ -661,7 +644,7 @@ local normal = {
 -- text selected, Rex copies the text and the block never sees the key.
 local COPY_KEYS = { ["cmd+c"] = true, ["ctrl+c"] = true }
 
--- Other names for keys. SAME_KEY applies everywhere, also in the field;
+-- Other names for keys. SAME_KEY applies everywhere, also in the filter field;
 -- LIST_ALIAS only to the list and the help.
 local SAME_KEY = { esc = "escape", slash = "/" }
 local LIST_ALIAS = { down = "j", up = "k", home = "g", ["end"] = "G" }
@@ -675,11 +658,16 @@ end
 
 local function on_key(b, ev)
   local key = SAME_KEY[ev.key] or ev.key
-  if b.cache.mode then
-    if key == "enter" then input_enter(b); return true end
-    if key == "escape" then input_escape(b); return true end
-    local handled = b.cache.field:key(ev)
-    field_changed(b)
+  local field = b.cache.filter_field
+  if field then
+    -- enter keeps the filter, esc clears it; other keys edit it as you type.
+    if key == "enter" or key == "escape" then
+      b.cache.filter = key == "enter" and field.text:match("%S") and field.text or nil
+      b.cache.filter_field = nil
+      return true
+    end
+    local handled = field:key(ev)
+    clamp_sel(b)
     return handled
   end
   if COPY_KEYS[key] then copy_item(b); return true end
@@ -696,6 +684,10 @@ end
 -- Width of the " [ ]" checkbox column.
 local BOX_WIDTH = 5
 
+local FILTER_LABEL = " Filter › "
+local FILTER_HINTS = { { key = "enter", label = "keep" }, { key = "esc", label = "clear" } }
+local FILTER_HINTS_W = rex.text.width("enter keep · esc clear") + 2 -- as hints draws them
+
 local function draw(b, f)
   local header, rest = f:cut_top(1)
   local body, footer = rest:cut_bottom(1)
@@ -707,18 +699,18 @@ local function draw(b, f)
   header:print(1, 1, st.title(title))
   local filtering = filter_words(b) ~= nil
   if filtering then
-    header:print(rex.text.width(title) + 3, 1, st.filter("/" .. b.cache.filter))
+    header:print(rex.text.width(title) + 3, 1, st.filter("/" .. filter_text(b)))
   end
   local count = open .. " open · " .. done .. " done "
   if filtering then count = #vis .. " of " .. #list .. " shown · " .. count end
   header:print_right(1, st.count(count))
 
   -- Body: the list, or a hint when nothing is shown.
-  if #list == 0 and b.cache.mode ~= "add" then
+  if #list == 0 then
     body:print(2, 2, st.empty(shown_path(b) .. " is empty. Press a to add an item."))
-  elseif #vis == 0 and #list > 0 then
+  elseif #vis == 0 then
     body:print(2, 2, st.empty("No items match the filter. Press esc to clear it."))
-  elseif #vis > 0 then
+  else
     local rows = {}
     for p, i in ipairs(vis) do
       local it = list[i]
@@ -728,25 +720,17 @@ local function draw(b, f)
     body:list({ items = rows, columns = { BOX_WIDTH, body.width - BOX_WIDTH }, selected = selected })
   end
 
-  -- Footer: the input field while adding or editing, otherwise key hints.
-  if b.cache.mode then
-    local labels = { add = " Add › ", edit = " Edit › ", filter = " Filter › " }
-    local label = labels[b.cache.mode]
-    local left, right = footer:cut_left(rex.text.width(label))
-    left:print(1, 1, st.prompt(label))
-    local filter = b.cache.mode == "filter"
-    local hints = {
-      { key = "enter", label = filter and "keep" or "save" },
-      { key = "esc", label = filter and "clear" or "cancel" },
-    }
-    local hints_w = rex.text.width(hints[1].key .. " " .. hints[1].label .. " · "
-                                   .. hints[2].key .. " " .. hints[2].label) + 2
-    if right.width - hints_w >= 12 then
-      local input, help = right:cut_right(hints_w)
-      input:field(b.cache.field)
-      help:hints(hints)
+  -- Footer: the filter field while it is typed, otherwise key hints. Adding
+  -- and editing use Rex's prompt, which Rex draws over the footer.
+  if b.cache.filter_field then
+    local left, right = footer:cut_left(rex.text.width(FILTER_LABEL))
+    left:print(1, 1, st.prompt(FILTER_LABEL))
+    if right.width - FILTER_HINTS_W >= 12 then
+      local input, help = right:cut_right(FILTER_HINTS_W)
+      input:field(b.cache.filter_field)
+      help:hints(FILTER_HINTS)
     else
-      right:field(b.cache.field)
+      right:field(b.cache.filter_field)
     end
   elseif b.cache.flash then
     footer:print(1, 1, st.flash(" " .. b.cache.flash))
@@ -769,20 +753,6 @@ end
 
 -- Methods callable with `rex block call -b BLOCK METHOD ARGS` ----------------
 
-local text_arg = {
-  type = "object",
-  properties = { text = { type = "string", description = "One item per line, in todo.txt syntax; list markers such as \"- [ ]\" are understood." } },
-  required = { "text" },
-  additionalProperties = false,
-}
-
-local index_arg = {
-  type = "object",
-  properties = { index = { type = "integer", minimum = 1, description = "The item's position, from 1." } },
-  required = { "index" },
-  additionalProperties = false,
-}
-
 local function check_index(b, i)
   if not items(b)[i] then error("no item at index " .. tostring(i), 0) end
 end
@@ -790,8 +760,8 @@ end
 local methods = {
   add = {
     title = "Add Todo",
-    description = "Add each non-empty line of the text as an item at the end of the list.",
-    args = text_arg,
+    description = "Add each non-empty line of text as an item at the end of the list. todo.txt syntax and list markers such as \"- [ ]\" are understood.",
+    args = { text = "string" },
     run = function(b, args)
       local n = add_lines(b, args.text)
       if n == 0 then error("text is empty", 0) end
@@ -813,8 +783,8 @@ local methods = {
   },
   toggle = {
     title = "Toggle Todo",
-    description = "Mark an item done, or not done if it already is.",
-    args = index_arg,
+    description = "Mark the item at index (from 1, in file order) done, or not done if it already is.",
+    args = { index = "integer" },
     run = function(b, args)
       check_index(b, args.index)
       local it = items(b)[args.index]
@@ -824,8 +794,8 @@ local methods = {
   },
   remove = {
     title = "Remove Todo",
-    description = "Remove an item from the list.",
-    args = index_arg,
+    description = "Remove the item at index (from 1, in file order).",
+    args = { index = "integer" },
     run = function(b, args)
       check_index(b, args.index)
       table.remove(items(b), args.index)

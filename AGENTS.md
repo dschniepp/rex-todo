@@ -22,12 +22,11 @@ creator of at least two labels plus a flavor.
 
 1. Edit `todo.lua`.
 2. Run `dev/test.sh`. Add a check there for each new behavior.
-3. Install: `cp todo.lua ~/.config/rex/blocks/todo.lua && rex api call server.plugin_restart '{"name":"todo"}'`.
-   Open blocks survive a plugin restart.
-4. If you changed `~/.config/rex/init.lua`, run `rex config reload`. Reloading
-   also starts newly declared plugins; `plugin_restart` only knows plugins the
-   loaded configuration already declares.
-5. Check the live server: `rex server logs | grep plugin=todo`.
+3. Install: `cp todo.lua ~/.config/rex/blocks/todo.lua && rex config reload`.
+   Reloading restarts a plugin whose Lua files changed (the log says "restarting
+   a block plugin, because its Lua files changed") and starts newly declared
+   ones; open blocks survive and pick up the new code.
+4. Check the live server: `rex server logs | grep plugin=todo`.
 
 Never test against the user's real server, their open todo list, their
 `~/todo.txt` or their clipboard without saying so first. `dev/test.sh` gives
@@ -73,9 +72,34 @@ Read the Rex skill (`rex skill show`) for CLI basics.
 
 ## The block API, as found by probing (Rex 1.0.3-snapshot.2524)
 
+The official examples (Mitchell Hashimoto's slides,
+https://hachyderm.io/@mitchellh/117826810936218263, for Rex Server 1.1) use an
+object style: `local Todo = rex.block_type{ name, title }`, then
+`function Todo:draw(frame)` and so on, each handler where it is defined. Both
+that and one table work. This block passes everything in one
+`rex.block_type{...}` table (the owner's choice); assigning the handlers to the
+type afterwards also works but only pays off if the whole file uses the
+object style.
+
 - `rex.block_type{ name, title, description, options (JSON schema), draw(b, f),
   create(b), key(b, ev), on = { mouse, paste, focus, resize }, methods = { name =
-  { title, description, args (schema), run(b, args), keys = {"q"} } }, events }`.
+  { title, description, args, run(b, args), keys = {"q"} } }, events }`.
+- Method `args` can be short types, `{ text = "string", index = "integer" }`;
+  Rex validates them before `run`. A method with a `title` and no args shows in
+  the command palette.
+- `b:input{ title, text }` opens Rex's own one-line prompt at the bottom of the
+  block and waits: enter returns the text, esc returns nil. Pastes go into it,
+  and keys typed there never reach `key`. This block uses it for add and edit;
+  the filter keeps its own `ui.field` because it updates as you type.
+- `Todo.keys` (per-key handlers, `function Todo.keys:r()`) exists, but key
+  handlers win over `key(b, ev)` and would eat letters typed into the filter
+  field, so this block dispatches from `on_key`.
+- `on["terminal.program_status_changed"]` and other `terminal.*` events can be
+  declared on a block (accepted without warnings; delivery not verified).
+- `rex.block("label"):add{ ... }` calls a block's method from `init.lua` or
+  another block; `rex block inspect` lists methods.
+- An open block keeps the method list (`session.describe_block`) it was created
+  with, even after the plugin restarts. Check new method schemas on a new block.
   There is no `drop` field and no `wheel` event: the wheel arrives as a mouse
   event.
 - `b.state` is saved across restarts. `b.cache` lives in memory only. Also

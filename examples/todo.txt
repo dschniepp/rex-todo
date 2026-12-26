@@ -1,0 +1,11 @@
+(A) 2026-12-26 Renew passport before the trip +Travel @errands due:2027-01-15
+(A) 2026-12-27 Call Mom about the holidays +Family @phone
+(B) 2026-12-26 Review the pull request https://github.com/todotxt/todo.txt +TodoTxt @computer
+(B) 2026-12-28 Book train tickets to Hamburg +Travel @computer
+(C) 2026-12-26 Water the plants @home
+2026-12-26 Read "Getting Things Done", chapter 3 +Reading
+2026-12-27 Buy milk, eggs and coffee +Groceries @store
+2026-12-28 Back up the laptop @computer t:2027-01-02
+Learn how to add 2+2
+x 2026-12-27 2026-12-20 Pay the electricity bill +Home pri:A
+x 2026-12-26 2026-12-24 Send holiday cards +Family @home
